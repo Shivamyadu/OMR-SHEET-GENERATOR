@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OMR Sheet Generator</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom CSS for OMR bubbles and print styling */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+
+        /* OMR Bubble Styling */
+        .omr-bubble {
+            width: 1rem;
+            height: 1rem;
+            border: 1px solid #9ca3af; /* Gray-400 */
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.1s;
+        }
+
+        .omr-bubble:hover {
+            background-color: #f3f4f6; /* Gray-100 */
+        }
+
+        /* Hide controls and format input fields when printing */
+        @media print {
+            #controls {
+                display: none;
+            }
+            #omr-sheet {
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                width: 100% !important;
+                max-width: none !important;
+                /* Ensure bubbles look good on print */
+                font-size: 10pt;
+            }
+            .question-group {
+                page-break-inside: avoid;
+            }
+            
+            /* Print styling for name/roll no inputs */
+            #omr-sheet input[type="text"] {
+                border: none !important;
+                border-bottom: 1px solid #000 !important; /* Solid black line for print */
+                background-color: transparent !important;
+                box-shadow: none !important;
+                padding: 0 2px !important;
+            }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto">
+
+        <!-- Controls Section (Hidden when printing) -->
+        <div id="controls" class="p-6 bg-white shadow-xl rounded-lg mb-8 print:hidden border border-indigo-100">
+            <h1 class="text-3xl font-bold text-gray-800 mb-4">OMR Sheet Generator</h1>
+            <p class="text-gray-600 mb-6">Set the parameters for your test and click 'Generate'.</p>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Number of Questions Input -->
+                <div>
+                    <!-- UPDATED: Max value is now 150 -->
+                    <label for="num-questions" class="block text-sm font-medium text-gray-700 mb-1">Total Questions (Max 150)</label>
+                    <input type="number" id="num-questions" value="50" min="1" max="150" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                </div>
+
+                <!-- Number of Options Input -->
+                <div>
+                    <label for="num-options" class="block text-sm font-medium text-gray-700 mb-1">Options Per Question (A-D or A-E)</label>
+                    <select id="num-options" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 appearance-none bg-white">
+                        <option value="4">4 Options (A, B, C, D)</option>
+                        <option value="5" selected>5 Options (A, B, C, D, E)</option>
+                    </select>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-end space-x-3 mt-4 md:mt-0">
+                    <button onclick="generateOmrSheet()" class="flex-1 px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 transition duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
+                        Generate Sheet
+                    </button>
+                    <button onclick="window.print()" class="flex-1 px-4 py-2 border border-gray-300 text-gray-700 font-semibold rounded-lg shadow-md hover:bg-gray-100 transition duration-200 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2">
+                        Print
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Generated OMR Sheet -->
+        <div id="omr-sheet" class="bg-white p-8 rounded-lg shadow-xl border border-gray-200">
+            <h2 class="text-2xl font-bold text-center text-indigo-700 mb-6 border-b pb-2">Student Response Sheet</h2>
+
+            <!-- Interactive Name and Roll No fields -->
+            <div class="flex flex-wrap justify-between mb-4 text-sm text-gray-700">
+                <div class="w-full sm:w-1/2 mb-2 sm:mb-0 flex items-center">
+                    <span class="font-semibold mr-2">Name:</span>
+                    <input type="text" id="student-name" placeholder="Enter Student Name" class="flex-1 p-1 border-b border-gray-300 focus:border-indigo-500 focus:outline-none bg-transparent h-6" />
+                </div>
+                <div class="w-full sm:w-1/2 flex items-center">
+                    <span class="font-semibold mr-2">Roll No:</span>
+                    <input type="text" id="student-rollno" placeholder="Enter Roll No" class="flex-1 p-1 border-b border-gray-300 focus:border-indigo-500 focus:outline-none bg-transparent h-6" />
+                </div>
+            </div>
+
+            <!-- Question Grid Container -->
+            <div id="question-grid" class="flex flex-col sm:flex-row gap-6">
+                <!-- Content will be inserted here by JavaScript -->
+                <p class="text-center w-full text-gray-500 py-10">Click 'Generate Sheet' to create the OMR template.</p>
+            </div>
+
+            <div class="mt-8 pt-4 border-t text-xs text-gray-500 text-center">
+                OMR Template Generated by Shivam | Do not fold, stain or tear the sheet.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global Constants
+        const QUESTION_GRID_ID = 'question-grid';
+        const MAX_QUESTIONS = 150; // Updated max limit
+
+        /**
+         * Converts the number of options (e.g., 4 or 5) into corresponding letters (A, B, C, D, E).
+         * @param {number} count The number of options.
+         * @returns {string[]} Array of option letters.
+         */
+        function getOptionLetters(count) {
+            const letters = ['A', 'B', 'C', 'D', 'E'];
+            return letters.slice(0, count);
+        }
+
+        /**
+         * Generates the HTML for a single question row.
+         * @param {number} qNum The question number.
+         * @param {number} numOptions The total number of options (4 or 5).
+         * @returns {string} The HTML string for the question row.
+         */
+        function createQuestionRow(qNum, numOptions) {
+            const letters = getOptionLetters(numOptions);
+
+            const bubbleHtml = letters.map(letter => `
+                <div class="flex items-center space-x-1">
+                    <span class="text-xs font-medium w-3 text-center">${letter}</span>
+                    <div class="omr-bubble flex-shrink-0" title="Option ${letter} for Question ${qNum}"></div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="flex items-center justify-between py-1 border-b border-gray-100 question-row">
+                    <span class="font-semibold w-8 text-indigo-600">${qNum}.</span>
+                    <div class="flex space-x-4">
+                        ${bubbleHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * Generates the HTML for a column of questions.
+         * @param {number} startQ The starting question number.
+         * @param {number} endQ The ending question number.
+         * @param {number} numOptions The number of options per question.
+         * @returns {string} The HTML string for the question column.
+         */
+        function createQuestionColumn(startQ, endQ, numOptions) {
+            let columnHtml = '';
+            for (let q = startQ; q <= endQ; q++) {
+                columnHtml += createQuestionRow(q, numOptions);
+            }
+
+            return `
+                <div class="question-group flex-1 w-full sm:w-1/2 min-w-[200px]">
+                    ${columnHtml}
+                </div>
+            `;
+        }
+
+        /**
+         * Main function to generate and display the OMR sheet.
+         */
+        function generateOmrSheet() {
+            const numQuestionsInput = document.getElementById('num-questions');
+            const numOptionsInput = document.getElementById('num-options');
+            const questionGrid = document.getElementById(QUESTION_GRID_ID);
+
+            const numQuestions = parseInt(numQuestionsInput.value);
+            const numOptions = parseInt(numOptionsInput.value);
+
+            // Validation check to use the new MAX_QUESTIONS constant
+            if (isNaN(numQuestions) || numQuestions <= 0 || numQuestions > MAX_QUESTIONS) {
+                alertUser(`Please enter a valid number of questions (1-${MAX_QUESTIONS}).`);
+                return;
+            }
+            if (isNaN(numOptions) || (numOptions !== 4 && numOptions !== 5)) {
+                alertUser('Please select either 4 or 5 options.');
+                return;
+            }
+
+            // Clear previous content
+            questionGrid.innerHTML = '';
+
+            // Determine if we need two columns (e.g., for 50+ questions)
+            const splitPoint = Math.ceil(numQuestions / 2);
+
+            let htmlContent = '';
+
+            if (numQuestions > 1) {
+                // Column 1 (Questions 1 to splitPoint)
+                htmlContent += createQuestionColumn(1, splitPoint, numOptions);
+
+                // Column 2 (Questions splitPoint + 1 to numQuestions)
+                if (numQuestions > splitPoint) {
+                    htmlContent += createQuestionColumn(splitPoint + 1, numQuestions, numOptions);
+                }
+            } else {
+                 // Single question for simplicity
+                htmlContent += createQuestionColumn(1, 1, numOptions);
+            }
+
+
+            questionGrid.innerHTML = htmlContent;
+        }
+
+        /**
+         * Simple custom alert box implementation instead of window.alert()
+         * @param {string} message The message to display.
+         */
+        function alertUser(message) {
+            const existingAlert = document.getElementById('custom-alert');
+            if (existingAlert) existingAlert.remove();
+
+            const alertDiv = document.createElement('div');
+            alertDiv.id = 'custom-alert';
+            alertDiv.className = 'fixed top-4 right-4 bg-red-500 text-white p-4 rounded-lg shadow-xl z-50 transition-opacity duration-300';
+            alertDiv.textContent = message;
+
+            document.body.appendChild(alertDiv);
+            setTimeout(() => {
+                alertDiv.style.opacity = '0';
+                setTimeout(() => alertDiv.remove(), 300);
+            }, 3000);
+        }
+
+        // Initialize the sheet when the page loads
+        document.addEventListener('DOMContentLoaded', generateOmrSheet);
+    </script>
+</body>
+</html>
